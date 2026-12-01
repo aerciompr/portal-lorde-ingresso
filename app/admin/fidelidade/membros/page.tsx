@@ -124,6 +124,7 @@ export default function AdminFidelidadeMembrosPage() {
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resendingRowId, setResendingRowId] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setQDebounced(q.trim()), 350);
@@ -177,22 +178,24 @@ export default function AdminFidelidadeMembrosPage() {
     }
   }, []);
 
-  async function resendCard() {
-    if (!selectedId) return;
-    setResending(true);
+  async function resendCardFor(id: string) {
+    const isDrawerTarget = id === selectedId;
+    if (isDrawerTarget) setResending(true);
+    setResendingRowId(id);
     try {
-      const res = await fetch(`/api/admin/loyalty-members/${selectedId}/resend-card`, {
+      const res = await fetch(`/api/admin/loyalty-members/${id}/resend-card`, {
         method: 'POST',
         credentials: 'include',
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Falha ao reenviar');
       toast.success('Cartão reenviado por e-mail');
-      openDetail(selectedId);
+      if (isDrawerTarget) openDetail(id);
     } catch (e) {
       toast.error((e as Error).message || 'Falha ao reenviar cartão');
     } finally {
-      setResending(false);
+      if (isDrawerTarget) setResending(false);
+      setResendingRowId(null);
     }
   }
 
@@ -252,6 +255,7 @@ export default function AdminFidelidadeMembrosPage() {
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Cota do ciclo</th>
                 <th className="px-4 py-3 font-medium">Renova em</th>
+                <th className="px-4 py-3 font-medium text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -282,6 +286,20 @@ export default function AdminFidelidadeMembrosPage() {
                     {m.entriesUsedInPeriod} / {m.plan.freeEntriesPerCycle}
                   </td>
                   <td className="px-4 py-3 text-zinc-400">{fmtDate(m.currentPeriodEnd)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      title="Reenviar cartão por e-mail"
+                      disabled={resendingRowId === m.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        resendCardFor(m.id);
+                      }}
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:bg-white/5 disabled:opacity-50"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -359,7 +377,7 @@ export default function AdminFidelidadeMembrosPage() {
                   )}
                   <button
                     type="button"
-                    onClick={resendCard}
+                    onClick={() => resendCardFor(detail.id)}
                     disabled={resending}
                     className="btn btn-secondary text-xs mt-3 disabled:opacity-60"
                   >

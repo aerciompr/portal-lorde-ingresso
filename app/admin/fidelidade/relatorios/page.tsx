@@ -31,6 +31,8 @@ type AuditEntry = {
   createdAt: string;
 };
 
+const CHART_COLORS = ['#10b981', '#38bdf8', '#f59e0b', '#a78bfa', '#f43f5e', '#2dd4bf'];
+
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   plan_created: 'Pacote criado',
   plan_updated: 'Pacote atualizado',
@@ -128,13 +130,20 @@ export default function AdminFidelidadeRelatoriosPage() {
     () => (data?.series || []).map((s) => ({ ...s, monthLabel: fmtMonth(s.month) })),
     [data]
   );
-
-  const maxDistribution = useMemo(
-    () => Math.max(1, ...(data?.distribution.map((d) => d.count) || [1])),
-    [data]
+  const hasSeriesData = useMemo(
+    () => chartData.some((s) => s.newMembers > 0 || s.canceled > 0),
+    [chartData]
   );
-  const maxRanking = useMemo(
-    () => Math.max(1, ...(data?.eventRanking.map((e) => e.count) || [1])),
+
+  const rankingChartData = useMemo(
+    () =>
+      (data?.eventRanking || [])
+        .slice()
+        .reverse()
+        .map((e) => ({
+          ...e,
+          label: e.eventTitle.length > 22 ? e.eventTitle.slice(0, 20) + '…' : e.eventTitle,
+        })),
     [data]
   );
 
@@ -251,7 +260,7 @@ export default function AdminFidelidadeRelatoriosPage() {
                     Exportar CSV
                   </button>
                 </div>
-                {Recharts && chartData.length > 0 ? (
+                {Recharts && hasSeriesData ? (
                   <div style={{ width: '100%', height: 260 }}>
                     <Recharts.ResponsiveContainer>
                       <Recharts.BarChart data={chartData}>
@@ -268,7 +277,9 @@ export default function AdminFidelidadeRelatoriosPage() {
                     </Recharts.ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="text-xs text-zinc-600 py-8 text-center">Sem dados no período.</div>
+                  <div className="text-xs text-zinc-600 py-16 text-center">
+                    Sem novos sócios ou cancelamentos neste período.
+                  </div>
                 )}
               </div>
 
@@ -277,24 +288,30 @@ export default function AdminFidelidadeRelatoriosPage() {
                   <div className="text-sm font-medium text-white mb-3">Distribuição por plano</div>
                   {data.distribution.length === 0 ? (
                     <p className="text-xs text-zinc-600">Sem assinantes ainda.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {data.distribution.map((d) => (
-                        <div key={d.planName}>
-                          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-                            <span>{d.planName}</span>
-                            <span className="tabular-nums">{d.count}</span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-zinc-800/60 overflow-hidden">
-                            <div
-                              className="h-full bg-emerald-500 rounded-full"
-                              style={{ width: `${(d.count / maxDistribution) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                  ) : Recharts ? (
+                    <div style={{ width: '100%', height: 220 }}>
+                      <Recharts.ResponsiveContainer>
+                        <Recharts.PieChart>
+                          <Recharts.Pie
+                            data={data.distribution}
+                            dataKey="count"
+                            nameKey="planName"
+                            innerRadius={45}
+                            outerRadius={80}
+                            paddingAngle={2}
+                          >
+                            {data.distribution.map((d, i) => (
+                              <Recharts.Cell key={d.planName} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                            ))}
+                          </Recharts.Pie>
+                          <Recharts.Tooltip
+                            contentStyle={{ background: '#18181b', border: '1px solid #27272a', fontSize: 12 }}
+                          />
+                          <Recharts.Legend wrapperStyle={{ fontSize: 12 }} />
+                        </Recharts.PieChart>
+                      </Recharts.ResponsiveContainer>
                     </div>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4">
@@ -305,24 +322,30 @@ export default function AdminFidelidadeRelatoriosPage() {
                     <p className="text-xs text-zinc-600">
                       Nenhum reconhecimento de sócio no check-in ainda neste período.
                     </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {data.eventRanking.map((e) => (
-                        <div key={e.eventTitle}>
-                          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-                            <span className="truncate">{e.eventTitle}</span>
-                            <span className="tabular-nums">{e.count}</span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-zinc-800/60 overflow-hidden">
-                            <div
-                              className="h-full bg-amber-500 rounded-full"
-                              style={{ width: `${(e.count / maxRanking) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                  ) : Recharts ? (
+                    <div style={{ width: '100%', height: Math.max(160, rankingChartData.length * 36) }}>
+                      <Recharts.ResponsiveContainer>
+                        <Recharts.BarChart data={rankingChartData} layout="vertical" margin={{ left: 8 }}>
+                          <Recharts.CartesianGrid strokeDasharray="3 3" stroke="#27272a" horizontal={false} />
+                          <Recharts.XAxis type="number" tick={{ fill: '#71717a', fontSize: 11 }} allowDecimals={false} />
+                          <Recharts.YAxis
+                            type="category"
+                            dataKey="label"
+                            width={140}
+                            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+                          />
+                          <Recharts.Tooltip
+                            contentStyle={{ background: '#18181b', border: '1px solid #27272a', fontSize: 12 }}
+                            formatter={(value, _name, item) => [
+                              String(value),
+                              (item.payload as { eventTitle: string }).eventTitle,
+                            ]}
+                          />
+                          <Recharts.Bar dataKey="count" name="Reconhecimentos" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                        </Recharts.BarChart>
+                      </Recharts.ResponsiveContainer>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </>
