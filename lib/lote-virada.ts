@@ -75,6 +75,9 @@ export async function activateNewLote(options: {
   nome: string;
   precoCents: number;
   totalQty: number;
+  pairPriceCents?: number | null;
+  pairOnly?: boolean;
+  maxPairsPerOrder?: number | null;
   viradaAutomatica?: boolean;
   source?: 'auto' | 'manual';
 }) {
@@ -107,6 +110,9 @@ export async function activateNewLote(options: {
       eventId: options.eventId,
       nome: options.nome,
       precoCents: options.precoCents,
+      pairPriceCents: options.pairPriceCents ?? null,
+      pairOnly: Boolean(options.pairOnly && options.pairPriceCents && options.pairPriceCents > 0),
+      maxPairsPerOrder: options.maxPairsPerOrder ?? null,
       totalQty: options.totalQty,
       ordem: maxOrdem + 1,
       viradaAutomatica: options.viradaAutomatica ?? true,
@@ -168,7 +174,9 @@ export async function performAutomaticVirada(eventId: string): Promise<{
     return { turned: false, reason: 'virada automática desligada neste lote' };
   }
 
-  if (currentLote.sold < currentLote.totalQty) {
+  const minNeeded =
+    currentLote.pairOnly && (currentLote.pairPriceCents ?? 0) > 0 ? 2 : 1;
+  if (currentLote.totalQty - currentLote.sold >= minNeeded) {
     return { turned: false, reason: 'ainda há estoque no lote' };
   }
 

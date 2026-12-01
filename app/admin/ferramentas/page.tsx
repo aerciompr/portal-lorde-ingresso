@@ -11,7 +11,13 @@ interface EventOption {
   title: string;
   date: string;
   ticketTypes: { id: string; name: string; priceCents: number; totalQty: number; sold: number }[];
-  activeLote?: { id: string; nome: string; precoCents: number } | null;
+  activeLote?: {
+    id: string;
+    nome: string;
+    precoCents: number;
+    pairPriceCents?: number | null;
+    pairOnly?: boolean | null;
+  } | null;
 }
 
 interface CleanupPreview {
@@ -83,7 +89,11 @@ export default function AdminFerramentasPage() {
     const first = selectedEvent.ticketTypes[0];
     setTicketTypeId(first?.id || '');
     if (selectedEvent.activeLote) {
-      setPriceReais(centsToInput(selectedEvent.activeLote.precoCents));
+      const unitSuggested =
+        selectedEvent.activeLote.pairOnly && selectedEvent.activeLote.pairPriceCents
+          ? Math.round(selectedEvent.activeLote.pairPriceCents / 2)
+          : selectedEvent.activeLote.precoCents;
+      setPriceReais(centsToInput(unitSuggested));
     } else if (first) {
       setPriceReais(centsToInput(first.priceCents));
     }

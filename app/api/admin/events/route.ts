@@ -102,6 +102,33 @@ export async function POST(req: NextRequest) {
         ? Math.max(1, parseInt(String(body.qty), 10) || 1)
         : 150;
     const loteNome = String(body.loteNome || '1º Lote').trim() || '1º Lote';
+    const rawPair =
+      body.pairPriceCents != null && body.pairPriceCents !== ''
+        ? parseInt(String(body.pairPriceCents), 10) || 0
+        : 0;
+    const pairPriceCents = rawPair > 0 ? rawPair : null;
+    const pairOnly = Boolean(body.pairOnly && pairPriceCents);
+    const rawMaxPairs =
+      body.maxPairsPerOrder != null && body.maxPairsPerOrder !== ''
+        ? parseInt(String(body.maxPairsPerOrder), 10) || 0
+        : 0;
+    const maxPairsPerOrder = pairPriceCents && rawMaxPairs > 0 ? rawMaxPairs : null;
+
+    if (Boolean(body.pairOnly) && !pairPriceCents) {
+      return NextResponse.json(
+        { error: 'Informe o preço do par para ativar "Vender somente em par"' },
+        { status: 400 }
+      );
+    }
+    if (!pairOnly && pairPriceCents && pairPriceCents >= price * 2) {
+      return NextResponse.json(
+        {
+          error:
+            'No modo avulso + par, o preço do par deve ser menor que 2x o valor individual (ou marque "Vender somente em par")',
+        },
+        { status: 400 }
+      );
+    }
 
     const salesDeadline = body.salesDeadline
       ? parseEventDate(String(body.salesDeadline))
@@ -142,6 +169,9 @@ export async function POST(req: NextRequest) {
         eventId: event.id,
         name: loteNome,
         priceCents: price,
+        pairPriceCents,
+        pairOnly,
+        maxPairsPerOrder,
         totalQty,
       },
     });
@@ -151,6 +181,9 @@ export async function POST(req: NextRequest) {
         eventId: event.id,
         nome: loteNome,
         precoCents: price,
+        pairPriceCents,
+        pairOnly,
+        maxPairsPerOrder,
         totalQty,
         ordem: 1,
         viradaAutomatica: true,
@@ -256,13 +289,30 @@ export async function PUT(req: NextRequest) {
     }
 
     if (body.addTicketType) {
-      const { name, priceCents, totalQty } = body.addTicketType;
+      const { name, priceCents, totalQty, pairPriceCents, pairOnly, maxPairsPerOrder } =
+        body.addTicketType;
       if (name && priceCents != null) {
+        const p = parseInt(String(priceCents), 10) || 0;
+        const ppRaw =
+          pairPriceCents != null && pairPriceCents !== ''
+            ? parseInt(String(pairPriceCents), 10) || 0
+            : 0;
+        const pp = ppRaw > 0 ? ppRaw : null;
+        const po = Boolean(pairOnly && pp);
+        const mpRaw =
+          maxPairsPerOrder != null && maxPairsPerOrder !== ''
+            ? parseInt(String(maxPairsPerOrder), 10) || 0
+            : 0;
+        const mp = pp && mpRaw > 0 ? mpRaw : null;
+
         await prisma.ticketType.create({
           data: {
             eventId: id,
             name: String(name),
-            priceCents: parseInt(String(priceCents), 10) || 0,
+            priceCents: p,
+            pairPriceCents: pp,
+            pairOnly: po,
+            maxPairsPerOrder: mp,
             totalQty: parseInt(String(totalQty || 50), 10) || 50,
           },
         });

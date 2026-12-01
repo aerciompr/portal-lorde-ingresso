@@ -90,10 +90,23 @@ export async function validatePromoCode(
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg.includes('does not exist') || msg.includes('P2021') || msg.includes('PromoCode')) {
+      const legacy = await applyLegacyPromo(subtotal, ticketQty, code);
+      if (!legacy.applied) {
+        return {
+          ok: false,
+          error: ('error' in legacy && legacy.error) ? legacy.error : 'Cupom inválido',
+          code: 'invalid',
+        };
+      }
       return {
-        ok: false,
-        error: 'Cupons ainda não estão configurados no banco (rode o SQL de PromoCode)',
-        code: 'bad_config',
+        ok: true,
+        code: legacy.applied,
+        discountType: 'PERCENT',
+        discountCents: legacy.discountCents,
+        subtotalCents: legacy.subtotalCents,
+        totalCents: legacy.totalCents,
+        ticketQty: legacy.ticketQty,
+        ticketsDiscounted: legacy.ticketQty,
       };
     }
     throw e;

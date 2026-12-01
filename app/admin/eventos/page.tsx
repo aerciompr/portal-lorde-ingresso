@@ -10,6 +10,7 @@ import {
   isPastDeadline,
 } from '@/lib/utils';
 import { ymdInAppTz, startOfAppDay } from '@/lib/timezone';
+import { calculatePairOrderPricing, normalizePairRule } from '@/lib/pair-pricing';
 import { toast } from 'sonner';
 import {
   Edit,
@@ -46,12 +47,22 @@ interface Event {
     id: string;
     nome: string;
     precoCents: number;
+    pairPriceCents?: number | null;
+    pairOnly?: boolean | null;
+    maxPairsPerOrder?: number | null;
     totalQty: number;
     sold: number;
     viradaAutomatica: boolean;
     ativo: boolean;
   }[];
-  activeLote?: { id: string; nome: string; precoCents: number } | null;
+  activeLote?: {
+    id: string;
+    nome: string;
+    precoCents: number;
+    pairPriceCents?: number | null;
+    pairOnly?: boolean | null;
+    maxPairsPerOrder?: number | null;
+  } | null;
 }
 
 type ScopeId = 'upcoming' | 'today' | 'past' | 'hidden' | 'all';
@@ -98,9 +109,19 @@ export default function AdminEventos() {
     id: string;
     nome: string;
     precoCents: number;
+    pairPriceCents?: number | null;
+    pairOnly?: boolean | null;
+    maxPairsPerOrder?: number | null;
     totalQty: number;
   } | null>(null);
-  const [loteForm, setLoteForm] = useState({ nome: '', preco: '30,00', qty: '50' });
+  const [loteForm, setLoteForm] = useState({
+    nome: '',
+    preco: '30,00',
+    qty: '50',
+    pairPrice: '',
+    pairOnly: false,
+    maxPairs: '',
+  });
 
   useEffect(() => {
     try {
@@ -162,6 +183,19 @@ export default function AdminEventos() {
   async function submitLoteAction() {
     if (!loteEventId || !editingLote) return;
 
+    const rawPair = loteForm.pairPrice.trim();
+    const pairPriceCents = rawPair ? parseBRLToCents(rawPair) : null;
+    const pairOnly = Boolean(loteForm.pairOnly && pairPriceCents && pairPriceCents > 0);
+    const maxPairsPerOrder =
+      pairPriceCents && loteForm.maxPairs.trim()
+        ? Math.max(1, parseInt(loteForm.maxPairs.trim(), 10) || 1)
+        : null;
+
+    if (loteForm.pairOnly && (!pairPriceCents || pairPriceCents <= 0)) {
+      toast.error('Informe o Preço do Par para ativar "Vender somente em par"');
+      return;
+    }
+
     const res = await fetch('/api/admin/lotes/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -170,6 +204,9 @@ export default function AdminEventos() {
         nome: loteForm.nome.trim(),
         precoCents: parseBRLToCents(loteForm.preco),
         totalQty: parseInt(loteForm.qty, 10),
+        pairPriceCents: pairPriceCents && pairPriceCents > 0 ? pairPriceCents : null,
+        pairOnly,
+        maxPairsPerOrder,
       }),
     });
     if (res.ok) {
@@ -183,7 +220,15 @@ export default function AdminEventos() {
   }
 
   function openEditLote(
-    lote: { id: string; nome: string; precoCents: number; totalQty: number },
+    lote: {
+      id: string;
+      nome: string;
+      precoCents: number;
+      pairPriceCents?: number | null;
+      pairOnly?: boolean | null;
+      maxPairsPerOrder?: number | null;
+      totalQty: number;
+    },
     eventId: string
   ) {
     setLoteEventId(eventId);
@@ -192,6 +237,9 @@ export default function AdminEventos() {
       nome: lote.nome,
       preco: centsToInput(lote.precoCents),
       qty: lote.totalQty.toString(),
+      pairPrice: lote.pairPriceCents ? centsToInput(lote.pairPriceCents) : '',
+      pairOnly: Boolean(lote.pairOnly),
+      maxPairs: lote.maxPairsPerOrder ? String(lote.maxPairsPerOrder) : '',
     });
     setShowLoteModal(true);
   }
@@ -348,7 +396,21 @@ export default function AdminEventos() {
                         <span className="text-zinc-500">Lote ativo:</span>{' '}
                         <strong className="text-zinc-200 font-medium">{activeLote.nome}</strong>
                         {' · '}
-                        {formatPrice(activeLote.precoCents)}
+                        {activeLote.pairOnly && activeLote.pairPriceCents ? (
+                          <span className="text-emerald-300 font-medium">
+                            Somente Par {formatPrice(activeLote.pairPriceCents)}
+                          </span>
+                        ) : (
+                          <>
+                            {formatPrice(activeLote.precoCents)}
+                            {activeLote.pairPriceCents ? (
+                              <span className="text-emerald-400">
+                                {' '}
+                                · Par {formatPrice(activeLote.pairPriceCents)}
+                              </span>
+                            ) : null}
+                          </>
+                        )}
                         {activeStock != null && (
                           <>
                             {' · '}
@@ -498,8 +560,8 @@ export default function AdminEventos() {
                             {ev.lotes.map((l) => {
                               const vendidos = l.sold || 0;
                               const estoque = Math.max(0, l.totalQty - vendidos);
-                              const esgotado =
-                                !l.ativo || estoque <= 0 || vendidos >= l.totalQty;
+                              const minNeeded = l.pairOnly && l.pairPriceCents ? 2 : 1;
+                              const esgotado = !l.ativo || estoque < minNeeded;
                               const isLow = !esgotado && estoque < 10;
                               return (
                                 <tr
@@ -522,7 +584,25 @@ export default function AdminEventos() {
                                     </div>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono">
-                                    {formatPrice(l.precoCents)}
+                                    {l.pairOnly && l.pairPriceCents ? (
+                                      <div>
+                                        <span className="text-emerald-300">
+                                          {formatPrice(l.pairPriceCents)}
+                                        </span>
+                                        <div className="text-[10px] font-sans text-emerald-400/90">
+                                          só par{l.maxPairsPerOrder ? ` · máx ${l.maxPairsPerOrder}` : ''}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div>
+                                        <div>{formatPrice(l.precoCents)}</div>
+                                        {l.pairPriceCents ? (
+                                          <div className="text-[10px] font-sans text-emerald-400">
+                                            Par {formatPrice(l.pairPriceCents)}
+                                          </div>
+                                        ) : null}
+                                      </div>
+                                    )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right tabular-nums text-zinc-300">
                                     {l.totalQty}
@@ -640,54 +720,141 @@ export default function AdminEventos() {
         })}
       </div>
 
-      {showLoteModal && editingLote && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[100] p-4">
-          <div className="bg-zinc-900 rounded-2xl w-full max-w-sm p-6">
-            <h3 className="font-semibold mb-4">Editar lote</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs text-zinc-400">Nome do lote</label>
-                <input
-                  className="input"
-                  value={loteForm.nome}
-                  onChange={(e) => setLoteForm({ ...loteForm, nome: e.target.value })}
-                  placeholder="Lote 2"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400">Preço (R$)</label>
-                <input
-                  className="input"
-                  inputMode="decimal"
-                  value={loteForm.preco}
-                  onChange={(e) => setLoteForm({ ...loteForm, preco: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400">Quantidade Total</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={1}
-                  value={loteForm.qty}
-                  onChange={(e) => setLoteForm({ ...loteForm, qty: e.target.value })}
-                />
-                <p className="text-[10px] text-zinc-500 mt-1">
-                  Não pode ser menor que o já vendido neste lote.
+      {showLoteModal && editingLote && (() => {
+        const previewUnit = parseBRLToCents(loteForm.preco || '0');
+        const previewPair = loteForm.pairPrice.trim() ? parseBRLToCents(loteForm.pairPrice) : null;
+        const previewMax = loteForm.maxPairs.trim() ? parseInt(loteForm.maxPairs, 10) || null : null;
+        const previewRule = normalizePairRule({
+          unitPriceCents: previewUnit,
+          pairPriceCents: previewPair,
+          pairOnly: loteForm.pairOnly,
+          maxPairsPerOrder: previewMax,
+        });
+
+        return (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[100] p-4">
+            <div className="bg-zinc-900 rounded-2xl w-full max-w-md p-6 border border-white/10 max-h-[90vh] overflow-y-auto">
+              <h3 className="font-semibold mb-4">Editar lote</h3>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Nome do lote</label>
+                  <input
+                    className="input"
+                    value={loteForm.nome}
+                    onChange={(e) => setLoteForm({ ...loteForm, nome: e.target.value })}
+                    placeholder="Lote 2"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Preço individual (R$)</label>
+                    <input
+                      className="input"
+                      inputMode="decimal"
+                      value={loteForm.preco}
+                      onChange={(e) => setLoteForm({ ...loteForm, preco: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Quantidade Total</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      value={loteForm.qty}
+                      onChange={(e) => setLoteForm({ ...loteForm, qty: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-zinc-500">
+                  A capacidade total não pode ser menor que o já vendido neste lote.
                 </p>
+
+                <div className="pt-3 border-t border-white/10 space-y-2.5">
+                  <div className="text-xs font-medium text-zinc-200">
+                    Promoção de Par / Casadinha (opcional)
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">
+                        Preço do Par / 2 ing. (R$)
+                      </label>
+                      <input
+                        className="input text-sm"
+                        inputMode="decimal"
+                        placeholder="Ex: 40,00"
+                        value={loteForm.pairPrice}
+                        onChange={(e) => setLoteForm({ ...loteForm, pairPrice: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">
+                        Máx. pares/pedido
+                      </label>
+                      <input
+                        className="input text-sm"
+                        type="number"
+                        min={1}
+                        placeholder="Ilimitado"
+                        value={loteForm.maxPairs}
+                        onChange={(e) => setLoteForm({ ...loteForm, maxPairs: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer py-2 px-3 rounded-lg border border-white/10 bg-zinc-950/60">
+                    <input
+                      type="checkbox"
+                      checked={loteForm.pairOnly}
+                      onChange={(e) => setLoteForm({ ...loteForm, pairOnly: e.target.checked })}
+                    />
+                    <span className="text-xs text-zinc-200">
+                      Vender <strong>somente em par</strong>
+                    </span>
+                  </label>
+
+                  {previewRule.hasPairRule && previewRule.pairPriceCents != null && (
+                    <div className="text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-2">
+                      {previewRule.pairOnly ? (
+                        <>
+                          Venda exclusiva em par por{' '}
+                          <strong>{formatPrice(previewRule.pairPriceCents)}</strong> (2 QR Codes)
+                          {previewRule.maxPairsPerOrder
+                            ? ` · máx. ${previewRule.maxPairsPerOrder} par(es)/pedido`
+                            : ''}
+                          .
+                        </>
+                      ) : (
+                        <>
+                          1 ing. ={' '}
+                          <strong>
+                            {formatPrice(calculatePairOrderPricing(1, previewRule).totalCents)}
+                          </strong>{' '}
+                          · 2 ing. ={' '}
+                          <strong>
+                            {formatPrice(calculatePairOrderPricing(2, previewRule).totalCents)}
+                          </strong>{' '}
+                          · 3 ing. ={' '}
+                          <strong>
+                            {formatPrice(calculatePairOrderPricing(3, previewRule).totalCents)}
+                          </strong>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="flex gap-3 mt-6">
-              <button type="button" onClick={closeLoteModal} className="btn flex-1">
-                Cancelar
-              </button>
-              <button type="button" onClick={submitLoteAction} className="btn btn-primary flex-1">
-                Salvar
-              </button>
+              <div className="flex gap-3 mt-6">
+                <button type="button" onClick={closeLoteModal} className="btn flex-1">
+                  Cancelar
+                </button>
+                <button type="button" onClick={submitLoteAction} className="btn btn-primary flex-1">
+                  Salvar
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

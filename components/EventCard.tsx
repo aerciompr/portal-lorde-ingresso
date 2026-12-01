@@ -2,7 +2,12 @@ import Link from 'next/link';
 import { Calendar, Clock, MapPin } from 'lucide-react';
 import { formatPrice } from '@/lib/utils';
 import EventImage from '@/components/EventImage';
-import { eventHasAvailability, eventMinPriceCents } from '@/lib/event-price';
+import {
+  eventHasAvailability,
+  getEventCardPricing,
+  type EventPriceLoteLike,
+  type EventPriceTicketTypeLike,
+} from '@/lib/event-price';
 
 export type EventCardData = {
   id: string;
@@ -13,14 +18,9 @@ export type EventCardData = {
   address?: string | null;
   location?: string | null;
   imageUrl?: string | null;
-  ticketTypes?: { priceCents: number; totalQty?: number; sold?: number }[];
-  lotes?: {
-    precoCents: number;
-    totalQty: number;
-    sold: number;
-    ativo?: boolean;
-  }[];
-  activeLote?: { precoCents: number; totalQty?: number; sold?: number } | null;
+  ticketTypes?: EventPriceTicketTypeLike[];
+  lotes?: EventPriceLoteLike[];
+  activeLote?: EventPriceLoteLike | null;
 };
 
 export default function EventCard({
@@ -30,7 +30,7 @@ export default function EventCard({
   event: EventCardData;
   compact?: boolean;
 }) {
-  const minPrice = eventMinPriceCents(event);
+  const pricing = getEventCardPricing(event);
   const available = eventHasAvailability(event);
   const when = new Date(event.date);
 
@@ -44,11 +44,19 @@ export default function EventCard({
           src={event.imageUrl}
           className="absolute inset-0 w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300"
         />
-        {!available && (
+        {!available ? (
           <div className="absolute top-2 right-2 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-red-950/90 text-red-300 border border-red-500/30">
             Esgotado
           </div>
-        )}
+        ) : pricing.pairPromoCents != null ? (
+          <div className="absolute top-2 right-2 text-[10px] font-semibold tracking-wide px-2 py-0.5 rounded-full bg-emerald-950/95 text-emerald-300 border border-emerald-500/40 shadow-sm">
+            Par {formatPrice(pricing.pairPromoCents)}
+          </div>
+        ) : pricing.pairOnly ? (
+          <div className="absolute top-2 right-2 text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-emerald-950/95 text-emerald-300 border border-emerald-500/40 shadow-sm">
+            Dose Dupla
+          </div>
+        ) : null}
       </div>
 
       <div className={`flex flex-col flex-1 min-h-0 ${compact ? 'p-3' : 'p-3 sm:p-4'}`}>
@@ -83,10 +91,15 @@ export default function EventCard({
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-2 border-t border-white/5">
           <div>
-            <div className="text-[9px] text-zinc-500 tracking-wider">A PARTIR DE</div>
+            <div className="text-[9px] text-zinc-500 tracking-wider">{pricing.label}</div>
             <div className="font-semibold text-base sm:text-lg tabular-nums text-white">
-              {formatPrice(minPrice)}
+              {formatPrice(pricing.priceCents)}
             </div>
+            {pricing.pairPromoCents != null && !compact && (
+              <div className="text-[10px] text-emerald-400 font-medium">
+                2 por {formatPrice(pricing.pairPromoCents)}
+              </div>
+            )}
           </div>
           <span
             className={`text-xs sm:text-sm font-medium ${

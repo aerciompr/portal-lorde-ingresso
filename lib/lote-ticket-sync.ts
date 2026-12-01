@@ -51,6 +51,9 @@ export async function syncTicketTypeCapacityForEvent(eventId: string): Promise<{
     data: {
       totalQty: nextTotal,
       priceCents: lote.precoCents,
+      pairPriceCents: lote.pairPriceCents ?? null,
+      pairOnly: Boolean(lote.pairOnly),
+      maxPairsPerOrder: lote.maxPairsPerOrder ?? null,
     },
   });
 

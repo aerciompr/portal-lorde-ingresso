@@ -574,7 +574,8 @@ export default function CheckoutPage() {
     <div className="max-w-2xl mx-auto px-6 py-10">
       <h1 className="text-3xl font-semibold tracking-tight mb-2">Finalizar Compra</h1>
       <p className="text-zinc-400 mb-2">
-        Pedido #{order.id.slice(0, 8)} • {order.event.title}
+        Pedido #{order.id.slice(0, 8)} • {order.event.title} • {order.tickets.length}{' '}
+        {order.tickets.length === 1 ? 'ingresso' : 'ingressos'}
       </p>
       {(order.discountCents || 0) > 0 ? (
         <div className="text-sm text-zinc-400 mb-6 space-y-0.5">
@@ -584,8 +585,10 @@ export default function CheckoutPage() {
               {formatPrice((order.totalCents || 0) + (order.discountCents || 0))}
             </span>
             <span className="text-emerald-400">
-              Cupom{order.promoCodeLabel ? ` ${order.promoCodeLabel}` : ''} −
-              {formatPrice(order.discountCents || 0)}
+              {order.promoCodeLabel === 'COMBO PAR'
+                ? 'Combo Par'
+                : `Cupom${order.promoCodeLabel ? ` ${order.promoCodeLabel}` : ''}`}{' '}
+              −{formatPrice(order.discountCents || 0)}
             </span>
             <span className="text-white font-medium">
               Total {formatPrice(order.totalCents)}

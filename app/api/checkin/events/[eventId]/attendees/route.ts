@@ -142,12 +142,17 @@ export async function GET(
       const n = Math.max(1, lastOrder._count.tickets || 1);
       const fromLote = lastOrder.lote?.precoCents;
       const fromType = lastOrder.tickets[0]?.ticketType?.priceCents;
+      const effectivePaidPerTicket =
+        lastOrder.totalCents != null && lastOrder.totalCents > 0
+          ? Math.round(lastOrder.totalCents / n)
+          : null;
       const priceCents =
-        fromLote != null && fromLote >= 0
+        effectivePaidPerTicket ??
+        (fromLote != null && fromLote >= 0
           ? fromLote
           : fromType != null && fromType >= 0
             ? fromType
-            : Math.round((lastOrder.totalCents || 0) / n);
+            : 0);
 
       lastSold = {
         priceCents,

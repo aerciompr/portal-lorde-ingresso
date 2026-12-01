@@ -30,6 +30,9 @@ export default function NovoEventoPage() {
     loteNome: '1º Lote',
     price: '35,00',
     qty: '150',
+    pairPrice: '',
+    pairOnly: false,
+    maxPairs: '',
     loteAcrescimoCents: 500,
     loteDefaultQty: 50,
   });
@@ -80,6 +83,19 @@ export default function NovoEventoPage() {
     try {
       const priceCents = parseBRLToCents(form.price);
       const qty = parseInt(form.qty, 10) || 150;
+      const pairPriceCents = form.pairPrice.trim()
+        ? parseBRLToCents(form.pairPrice)
+        : null;
+      const maxPairsPerOrder =
+        pairPriceCents && form.maxPairs.trim()
+          ? Math.max(1, parseInt(form.maxPairs.trim(), 10) || 1)
+          : null;
+
+      if (form.pairOnly && (!pairPriceCents || pairPriceCents <= 0)) {
+        toast.error('Informe o Preço do Par para ativar "Vender somente em par"');
+        setSaving(false);
+        return;
+      }
 
       const res = await fetch('/api/admin/events', {
         method: 'POST',
@@ -101,6 +117,9 @@ export default function NovoEventoPage() {
           cancelFeePercent: form.cancelFeePercent,
           priceCents,
           qty,
+          pairPriceCents: pairPriceCents && pairPriceCents > 0 ? pairPriceCents : null,
+          pairOnly: Boolean(form.pairOnly && pairPriceCents && pairPriceCents > 0),
+          maxPairsPerOrder,
           loteNome: form.loteNome.trim() || '1º Lote',
           loteAcrescimoCents: form.loteAcrescimoCents,
           loteDefaultQty: form.loteDefaultQty,
@@ -273,6 +292,46 @@ export default function NovoEventoPage() {
               />
             </div>
           </div>
+
+          <div className="mt-4 pt-4 border-t border-white/10">
+            <div className="text-xs font-medium text-zinc-300 mb-2">
+              Promoção de Par / Casadinha neste lote (opcional)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <div>
+                <div className="text-xs text-zinc-500 mb-1">Preço do Par / 2 ingressos (R$)</div>
+                <input
+                  className="input text-sm"
+                  inputMode="decimal"
+                  value={form.pairPrice}
+                  onChange={(e) => updateForm('pairPrice', e.target.value)}
+                  placeholder="Ex: 40,00"
+                />
+              </div>
+              <div>
+                <div className="text-xs text-zinc-500 mb-1">Máx. pares por pedido (opcional)</div>
+                <input
+                  className="input text-sm"
+                  type="number"
+                  min={1}
+                  value={form.maxPairs}
+                  onChange={(e) => updateForm('maxPairs', e.target.value)}
+                  placeholder="Ilimitado"
+                />
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer py-2.5 px-3 rounded-lg border border-white/10 bg-zinc-950/60">
+                <input
+                  type="checkbox"
+                  checked={form.pairOnly}
+                  onChange={(e) => updateForm('pairOnly', e.target.checked)}
+                />
+                <span className="text-xs text-zinc-200">
+                  Vender <strong>somente em par</strong>
+                </span>
+              </label>
+            </div>
+          </div>
+
           <p className="text-[11px] text-zinc-500 mt-3">
             Após criar, você poderá adicionar mais lotes e tipos de ingresso na página de edição.
           </p>

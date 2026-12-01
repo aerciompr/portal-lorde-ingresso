@@ -48,15 +48,18 @@ model Event {
 }
 
 model TicketType {
-  id          String    @id @default(cuid())
-  eventId     String
-  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  name        String    @db.VarChar(255)
-  description String?   @db.Text
-  priceCents  Int
-  totalQty    Int
-  sold        Int       @default(0)
-  salesEndAt  DateTime?
+  id               String    @id @default(cuid())
+  eventId          String
+  event            Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name             String    @db.VarChar(255)
+  description      String?   @db.Text
+  priceCents       Int
+  pairPriceCents   Int?
+  pairOnly         Boolean   @default(false)
+  maxPairsPerOrder Int?
+  totalQty         Int
+  sold             Int       @default(0)
+  salesEndAt       DateTime?
 
   tickets Ticket[]
 
@@ -209,6 +212,9 @@ model Lote {
   event            Event    @relation("EventToLotes", fields: [eventId], references: [id], onDelete: Cascade)
   nome             String   @db.VarChar(255)
   precoCents       Int
+  pairPriceCents   Int?
+  pairOnly         Boolean  @default(false)
+  maxPairsPerOrder Int?
   totalQty         Int
   sold             Int      @default(0)
   ordem            Int

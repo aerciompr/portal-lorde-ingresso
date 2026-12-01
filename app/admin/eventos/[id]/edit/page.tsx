@@ -8,6 +8,7 @@ import { Plus, Ticket, Edit, Copy, Trash2 } from 'lucide-react';
 import RichTextEditor from '@/components/RichTextEditor';
 import { DEFAULT_EVENT_FOOTER_NOTICE, formatPrice, centsToInput, parseBRLToCents } from '@/lib/utils';
 import { toAppDatetimeLocalValue } from '@/lib/timezone';
+import { calculatePairOrderPricing, normalizePairRule } from '@/lib/pair-pricing';
 
 interface EventData {
   id: string;
@@ -156,24 +157,40 @@ export default function EditEventPage() {
   }
 
   async function updateLote(lote: any) {
-    if (!lote?.id) return;
-    const priceCents = parseBRLToCents(editLoteForm?.preco || '0');
-    const totalQty = parseInt(editLoteForm?.qty || '0');
-    const nome = String(editLoteForm?.nome || '').trim();
+    if (!lote?.id || !editLoteForm) return;
+    const priceCents = parseBRLToCents(editLoteForm.preco || '0');
+    const totalQty = parseInt(editLoteForm.qty || '0', 10);
+    const nome = String(editLoteForm.nome || '').trim();
+    const rawPairStr = String(editLoteForm.pairPrice || '').trim();
+    const pairPriceCents = rawPairStr ? parseBRLToCents(rawPairStr) : null;
+    const pairOnly = Boolean(editLoteForm.pairOnly && pairPriceCents && pairPriceCents > 0);
+    const rawMaxStr = String(editLoteForm.maxPairs || '').trim();
+    const maxPairsPerOrder =
+      pairPriceCents && rawMaxStr ? Math.max(1, parseInt(rawMaxStr, 10) || 1) : null;
+
+    if (editLoteForm.pairOnly && (!pairPriceCents || pairPriceCents <= 0)) {
+      toast.error('Informe o Preço do Par para ativar "Vender somente em par"');
+      return;
+    }
+
     try {
       const res = await fetch('/api/admin/lotes/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: lote.id,
+          kind: editLoteForm.kind || 'lote',
           nome: nome || undefined,
           precoCents: priceCents,
           totalQty,
+          pairPriceCents: pairPriceCents && pairPriceCents > 0 ? pairPriceCents : null,
+          pairOnly,
+          maxPairsPerOrder,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Falha ao atualizar');
-      toast.success('Lote atualizado');
+      toast.success(editLoteForm.kind === 'ticketType' ? 'Ingresso atualizado' : 'Lote atualizado');
       setEditingLote(null);
       setEditLoteForm(null);
       await refreshEventData();
@@ -203,12 +220,16 @@ export default function EditEventPage() {
     }
   }
 
-  function startEditLote(lote: any) {
+  function startEditLote(lote: any, isLote = true) {
     setEditingLote(lote);
     setEditLoteForm({
+      kind: isLote ? 'lote' : 'ticketType',
       nome: lote.nome || lote.name,
-      preco: centsToInput(lote.precoCents || lote.priceCents || 0),
+      preco: centsToInput(lote.precoCents ?? lote.priceCents ?? 0),
       qty: (lote.totalQty || 0).toString(),
+      pairPrice: lote.pairPriceCents ? centsToInput(lote.pairPriceCents) : '',
+      pairOnly: Boolean(lote.pairOnly),
+      maxPairs: lote.maxPairsPerOrder ? String(lote.maxPairsPerOrder) : '',
     });
   }
 
@@ -331,7 +352,14 @@ export default function EditEventPage() {
               <div className="text-xs uppercase tracking-widest text-zinc-400">Ingressos / Lotes</div>
               {event.activeLote && (
                 <div className="text-xs text-emerald-400 mt-0.5">
-                  Ativo: {event.activeLote.nome} • {formatPrice(event.activeLote.precoCents)}
+                  Ativo: {event.activeLote.nome} •{' '}
+                  {event.activeLote.pairOnly && event.activeLote.pairPriceCents
+                    ? `Somente Par ${formatPrice(event.activeLote.pairPriceCents)}`
+                    : `${formatPrice(event.activeLote.precoCents)}${
+                        event.activeLote.pairPriceCents
+                          ? ` · Par ${formatPrice(event.activeLote.pairPriceCents)}`
+                          : ''
+                      }`}
                 </div>
               )}
             </div>
@@ -352,57 +380,175 @@ export default function EditEventPage() {
           </div>
 
           {/* Inline edit form */}
-          {editingLote && editLoteForm && (
-            <div className="mb-4 p-3 bg-zinc-950 border border-emerald-500/30 rounded-lg">
-              <div className="text-xs text-emerald-400 mb-2">Editando lote</div>
-              <div className="flex flex-wrap gap-2 text-xs items-center">
-                <input
-                  className="input py-1.5 text-sm min-w-[12rem] flex-1"
-                  placeholder="Nome do lote"
-                  value={editLoteForm.nome || ''}
-                  onChange={(e) =>
-                    setEditLoteForm({ ...editLoteForm, nome: e.target.value })
-                  }
-                />
-                <input
-                  className="input py-1.5 text-sm w-28"
-                  placeholder="35,00"
-                  inputMode="decimal"
-                  value={editLoteForm.preco}
-                  onChange={(e) =>
-                    setEditLoteForm({ ...editLoteForm, preco: e.target.value })
-                  }
-                />
-                <input
-                  className="input py-1.5 text-sm w-24"
-                  placeholder="Qtd"
-                  type="number"
-                  min={1}
-                  value={editLoteForm.qty}
-                  onChange={(e) =>
-                    setEditLoteForm({ ...editLoteForm, qty: e.target.value })
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => updateLote(editingLote)}
-                  className="btn btn-primary text-xs px-5"
-                >
-                  Salvar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingLote(null);
-                    setEditLoteForm(null);
-                  }}
-                  className="btn btn-secondary text-xs px-4"
-                >
-                  Fechar
-                </button>
+          {editingLote && editLoteForm && (() => {
+            const previewUnit = parseBRLToCents(editLoteForm.preco || '0');
+            const rawPairStr = String(editLoteForm.pairPrice || '').trim();
+            const previewPair = rawPairStr ? parseBRLToCents(rawPairStr) : null;
+            const previewMax = editLoteForm.maxPairs ? parseInt(editLoteForm.maxPairs, 10) || null : null;
+            const previewRule = normalizePairRule({
+              unitPriceCents: previewUnit,
+              pairPriceCents: previewPair,
+              pairOnly: Boolean(editLoteForm.pairOnly),
+              maxPairsPerOrder: previewMax,
+            });
+            const invalidHybridPair =
+              !editLoteForm.pairOnly &&
+              previewPair != null &&
+              previewPair > 0 &&
+              previewPair >= previewUnit * 2;
+
+            return (
+              <div className="mb-4 p-4 bg-zinc-950 border border-emerald-500/30 rounded-xl space-y-3">
+                <div className="text-xs font-medium text-emerald-400">
+                  Editando {editLoteForm.kind === 'ticketType' ? 'tipo de ingresso' : 'lote'}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Nome</label>
+                    <input
+                      className="input py-1.5 text-sm w-full"
+                      placeholder="Nome do lote"
+                      value={editLoteForm.nome || ''}
+                      onChange={(e) =>
+                        setEditLoteForm({ ...editLoteForm, nome: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Preço individual (R$)
+                    </label>
+                    <input
+                      className="input py-1.5 text-sm w-full"
+                      placeholder="25,00"
+                      inputMode="decimal"
+                      value={editLoteForm.preco}
+                      onChange={(e) =>
+                        setEditLoteForm({ ...editLoteForm, preco: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Capacidade (total de ingressos)
+                    </label>
+                    <input
+                      className="input py-1.5 text-sm w-full"
+                      placeholder="50"
+                      type="number"
+                      min={1}
+                      value={editLoteForm.qty}
+                      onChange={(e) =>
+                        setEditLoteForm({ ...editLoteForm, qty: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-white/10">
+                  <div className="text-[11px] font-medium text-zinc-300 mb-2">
+                    Promoção de Par / Casadinha (opcional — em branco desativa)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">
+                        Preço do Par / 2 ingressos (R$)
+                      </label>
+                      <input
+                        className="input py-1.5 text-sm w-full"
+                        placeholder="Ex: 40,00"
+                        inputMode="decimal"
+                        value={editLoteForm.pairPrice || ''}
+                        onChange={(e) =>
+                          setEditLoteForm({ ...editLoteForm, pairPrice: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">
+                        Máx. pares por pedido (opcional)
+                      </label>
+                      <input
+                        className="input py-1.5 text-sm w-full"
+                        placeholder="Ilimitado"
+                        type="number"
+                        min={1}
+                        value={editLoteForm.maxPairs || ''}
+                        onChange={(e) =>
+                          setEditLoteForm({ ...editLoteForm, maxPairs: e.target.value })
+                        }
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer py-2 px-3 rounded-lg border border-white/10 bg-zinc-900/60">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editLoteForm.pairOnly)}
+                        onChange={(e) =>
+                          setEditLoteForm({ ...editLoteForm, pairOnly: e.target.checked })
+                        }
+                      />
+                      <span className="text-xs text-zinc-200">
+                        Vender <strong>somente em par</strong>
+                      </span>
+                    </label>
+                  </div>
+
+                  {invalidHybridPair ? (
+                    <div className="mt-2 text-[11px] text-amber-300">
+                      Para avulso + par, o preço do par precisa ser menor que{' '}
+                      {formatPrice(previewUnit * 2)} — ou marque &quot;Vender somente em par&quot;.
+                    </div>
+                  ) : previewRule.hasPairRule && previewRule.pairPriceCents != null ? (
+                    <div className="mt-2 text-[11px] text-emerald-300/90">
+                      {previewRule.pairOnly ? (
+                        <>
+                          Simulação na loja: venda exclusiva em par por{' '}
+                          <strong>{formatPrice(previewRule.pairPriceCents)}</strong> (2 QR Codes
+                          individuais)
+                          {previewRule.maxPairsPerOrder
+                            ? ` · máx. ${previewRule.maxPairsPerOrder} par(es)/pedido`
+                            : ''}
+                          .
+                        </>
+                      ) : (
+                        <>
+                          Simulação na loja: 1 ing. ={' '}
+                          <strong>{formatPrice(calculatePairOrderPricing(1, previewRule).totalCents)}</strong>{' '}
+                          · 2 ing. (Par) ={' '}
+                          <strong>{formatPrice(calculatePairOrderPricing(2, previewRule).totalCents)}</strong>{' '}
+                          · 3 ing. ={' '}
+                          <strong>{formatPrice(calculatePairOrderPricing(3, previewRule).totalCents)}</strong>{' '}
+                          · 4 ing. ={' '}
+                          <strong>{formatPrice(calculatePairOrderPricing(4, previewRule).totalCents)}</strong>.
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex gap-2 justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLote(null);
+                      setEditLoteForm(null);
+                    }}
+                    className="btn btn-secondary text-xs px-4"
+                  >
+                    Fechar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLote(editingLote)}
+                    className="btn btn-primary text-xs px-5"
+                  >
+                    Salvar
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <table className="w-full text-sm min-w-[720px]">
             <thead className="text-left text-zinc-400 border-b border-white/10">
@@ -428,7 +574,23 @@ export default function EditEventPage() {
                           timeZone: 'America/Maceio',
                         })}</div>
                       </td>
-                      <td className="p-3 text-right font-mono">{formatPrice(t.priceCents)}</td>
+                      <td className="p-3 text-right font-mono">
+                        {t.pairOnly && t.pairPriceCents ? (
+                          <div>
+                            <span className="text-emerald-300">{formatPrice(t.pairPriceCents)}</span>
+                            <div className="text-[10px] font-sans text-emerald-400/90">só par</div>
+                          </div>
+                        ) : (
+                          <div>
+                            <div>{formatPrice(t.priceCents)}</div>
+                            {t.pairPriceCents ? (
+                              <div className="text-[10px] font-sans text-emerald-400">
+                                Par {formatPrice(t.pairPriceCents)}
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3 text-right tabular-nums">{t.totalQty}</td>
                       <td className="p-3 text-right tabular-nums text-zinc-400">{vendidos}</td>
                       <td className="p-3 text-right">
@@ -438,7 +600,7 @@ export default function EditEventPage() {
                       </td>
                       <td className="p-3 text-right text-zinc-400">
                         <div className="flex gap-1 justify-end">
-                          <button onClick={() => startEditLote(t)} className="p-0.5 hover:text-white" title="Editar"><Edit size={12} /></button>
+                          <button onClick={() => startEditLote(t, false)} className="p-0.5 hover:text-white" title="Editar"><Edit size={12} /></button>
                           <button className="p-0.5 hover:text-white" title="Duplicar"><Copy size={12} /></button>
                           <button onClick={() => deleteLoteOrTicket(t.id, false)} className="p-0.5 hover:text-red-400" title="Deletar"><Trash2 size={12} /></button>
                         </div>
@@ -449,7 +611,8 @@ export default function EditEventPage() {
                 {event.lotes && event.lotes.length > 0 && event.lotes.map((l: any) => {
                   const vendidos = l.sold || 0;
                   const estoque = Math.max(0, l.totalQty - vendidos);
-                  const esgotado = !l.ativo || vendidos >= l.totalQty;
+                  const minStock = l.pairOnly && l.pairPriceCents ? 2 : 1;
+                  const esgotado = !l.ativo || estoque < minStock;
                   const low = !esgotado && estoque < 5;
                   return (
                     <tr key={l.id} className={`hover:bg-white/5 ${esgotado && !l.ativo ? 'opacity-70' : ''}`}>
@@ -468,7 +631,26 @@ export default function EditEventPage() {
                           timeZone: 'America/Maceio',
                         })}</div>
                       </td>
-                      <td className="p-3 text-right font-mono">{formatPrice(l.precoCents)}</td>
+                      <td className="p-3 text-right font-mono">
+                        {l.pairOnly && l.pairPriceCents ? (
+                          <div>
+                            <span className="text-emerald-300">{formatPrice(l.pairPriceCents)}</span>
+                            <div className="text-[10px] font-sans text-emerald-400/90">
+                              só par{l.maxPairsPerOrder ? ` · máx ${l.maxPairsPerOrder}` : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <div>{formatPrice(l.precoCents)}</div>
+                            {l.pairPriceCents ? (
+                              <div className="text-[10px] font-sans text-emerald-400">
+                                Par {formatPrice(l.pairPriceCents)}
+                                {l.maxPairsPerOrder ? ` (máx ${l.maxPairsPerOrder})` : ''}
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3 text-right tabular-nums">{l.totalQty}</td>
                       <td className="p-3 text-right tabular-nums text-zinc-400">{vendidos}</td>
                       <td className="p-3 text-right">
@@ -478,7 +660,7 @@ export default function EditEventPage() {
                       </td>
                       <td className="p-3 text-right text-zinc-400">
                         <div className="flex gap-1 justify-end">
-                          <button onClick={() => startEditLote(l)} className="p-0.5 hover:text-white" title="Editar"><Edit size={12} /></button>
+                          <button onClick={() => startEditLote(l, true)} className="p-0.5 hover:text-white" title="Editar"><Edit size={12} /></button>
                           <button className="p-0.5 hover:text-white" title="Duplicar"><Copy size={12} /></button>
                           <button onClick={() => deleteLoteOrTicket(l.id, true)} className="p-0.5 hover:text-red-400" title="Deletar"><Trash2 size={12} /></button>
                         </div>

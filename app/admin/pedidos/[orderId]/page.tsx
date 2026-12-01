@@ -410,8 +410,10 @@ export default function AdminPedidoDetailPage() {
       )}
       {(order.discountCents || 0) > 0 && (
         <div className="text-xs text-emerald-400/90">
-          Cupom{order.promoCodeLabel ? ` ${order.promoCodeLabel}` : ''}: −
-          {formatPrice(order.discountCents || 0)}
+          {order.promoCodeLabel === 'COMBO PAR'
+            ? 'Combo Par'
+            : `Cupom${order.promoCodeLabel ? ` ${order.promoCodeLabel}` : ''}`}
+          : −{formatPrice(order.discountCents || 0)}
         </div>
       )}
       {order.feeDetails && (

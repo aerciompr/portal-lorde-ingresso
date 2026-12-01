@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDate, isPastDeadline, getEventFooterNotice } from "@/lib/utils";
+import { eventHasAvailability } from "@/lib/event-price";
 import { getAppSettings } from "@/lib/settings";
 import { absoluteMediaUrl } from "@/lib/media-url";
 import TicketSelector from "./TicketSelector";
@@ -115,28 +116,8 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   // disputa o mesmo row lock de TicketType com o checkout → MySQL 1205.
   // Com lote ativo a UI usa o LOTE como fonte da verdade (TicketSelector).
 
-  // Esgotado: prioriza LOTE ATIVO (não o 1º ticketType — isso bloqueava Lote 1 após migração)
-  const loteAtivo = event.activeLote;
-  const hasLotes = (event.lotes?.length || 0) > 0;
-  let soldOut = false;
-  if (loteAtivo) {
-    soldOut =
-      !loteAtivo.ativo ||
-      loteAtivo.sold >= loteAtivo.totalQty ||
-      loteAtivo.totalQty - loteAtivo.sold < 1;
-  } else if (hasLotes) {
-    // tem lotes mas nenhum ativo com vaga
-    soldOut = !event.lotes.some(
-      (l: { sold: number; totalQty: number; ativo: boolean }) =>
-        l.ativo && l.sold < l.totalQty
-    );
-  } else {
-    soldOut =
-      event.ticketTypes.length > 0 &&
-      event.ticketTypes.every(
-        (tt: { sold: number; totalQty: number }) => tt.sold >= tt.totalQty
-      );
-  }
+  // Esgotado: prioriza LOTE ATIVO e respeita mínimo de 2 vagas quando o lote vende só em par
+  const soldOut = !eventHasAvailability(event);
   const past = isPastDeadline(event);
 
   return (

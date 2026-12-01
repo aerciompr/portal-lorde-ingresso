@@ -16,8 +16,15 @@
 
 ### Cupom (Settings no admin ou banco)
 
-Chaves `Setting`: `promo_code`, `promo_percent`, `promo_active` (`1`/`true`).  
+Chaves `Setting`: `promo_code`, `promo_percent`, `promo_active` (`1`/`true`), ou tabela `PromoCode`.  
 Campo “Cupom” no seletor de ingressos do evento.
+
+### Promoção de Par / Casadinha (`Lote` e `TicketType`)
+
+Campos opcionais `pairPriceCents`, `pairOnly` e `maxPairsPerOrder` (migração automática idempotente via `scripts/sql-add-lote-pair.sql` no `docker-entrypoint.sh`).
+- 1 Par comprado gera **2 `Ticket`s (2 QR Codes independentes)** e consome **2 vagas** no lote (`sold += 2`).
+- Na virada automática de lote, o próximo lote nasce sem promoção de par.
+- Não acumula com cupom promocional (prevalece o maior desconto sobre o valor cheio).
 
 ### WhatsApp automático
 

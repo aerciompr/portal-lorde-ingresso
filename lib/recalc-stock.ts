@@ -39,7 +39,14 @@ export async function recalcEventStock(eventId: string): Promise<{
 
   const lotes = await prisma.lote.findMany({
     where: { eventId },
-    select: { id: true, nome: true, totalQty: true, ativo: true },
+    select: {
+      id: true,
+      nome: true,
+      totalQty: true,
+      ativo: true,
+      pairOnly: true,
+      pairPriceCents: true,
+    },
   });
 
   let loteUpdated = 0;
@@ -73,7 +80,8 @@ export async function recalcEventStock(eventId: string): Promise<{
     }
 
     const safeSold = Math.min(Math.max(0, sold), Math.max(lote.totalQty, sold));
-    const esgotado = safeSold >= lote.totalQty;
+    const minNeeded = lote.pairOnly && (lote.pairPriceCents ?? 0) > 0 ? 2 : 1;
+    const esgotado = lote.totalQty - safeSold < minNeeded;
     await prisma.lote.update({
       where: { id: lote.id },
       data: {
@@ -90,7 +98,10 @@ export async function recalcEventStock(eventId: string): Promise<{
     where: { eventId },
     orderBy: { ordem: 'asc' },
   });
-  const withStock = refreshed.filter((l) => l.sold < l.totalQty);
+  const withStock = refreshed.filter((l) => {
+    const minNeeded = l.pairOnly && (l.pairPriceCents ?? 0) > 0 ? 2 : 1;
+    return l.totalQty - l.sold >= minNeeded;
+  });
   const preferred =
     withStock.find((l) => l.ativo) ||
     withStock[withStock.length - 1] ||
